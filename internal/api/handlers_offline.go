@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+ "context"
 	"strings"
 	"time"
 
@@ -11,8 +12,7 @@ import (
 type createOfflineChallengeRequest struct {
 	LagID            string `json:"lag_id"`
 	DeviceID         string `json:"device_id"`
-	BrowserSessionID string `json:"browser_session_id"`
-	ServiceID        string `json:"service_id"`
+
 }
 
 type createOfflineChallengeResponse struct {
@@ -30,15 +30,17 @@ type verifyOfflineChallengeRequest struct {
 
 // verifyOfflineChallengeResponse intentionally discloses no profile fields (Section 5).
 type verifyOfflineChallengeResponse struct {
-	Verified         bool   `json:"verified"`
-	LagID            string `json:"lag_id"`
-	DeviceID         string `json:"device_id"`
-	BrowserSessionID string `json:"browser_session_id"`
-	ServiceID        string `json:"service_id"`
+ Verified bool `json:"verified"`
+ Subject string `json:"subject"`
+ ServiceID string `json:"service_id"`
+}
+type boundOfflineStore interface {
+ VerifyBoundOffline(context.Context,string,string,string,string,time.Time,domain.PortalBinding,string)(*domain.OfflineChallenge,error)
 }
 
 // createOfflineChallengeHandler issues a 6-digit OCRA challenge for browser-side offline login (Section 5).
 func (a *Api) createOfflineChallengeHandler(w http.ResponseWriter, r *http.Request) {
+ svc,b,authErr:=a.authenticatePortalService(r);if authErr!=nil{writeDomainError(w,authErr);return};if !svc.Allows(domain.ScopeLogin){writeDomainError(w,domain.ErrForbidden);return}
 	now := a.now()
 	if a.OfflineLimiter != nil && !a.OfflineLimiter.Allow("issue:"+clientIPKey(r), now) {
 		writeDomainError(w, domain.ErrRateLimited)
@@ -55,7 +57,7 @@ func (a *Api) createOfflineChallengeHandler(w http.ResponseWriter, r *http.Reque
 		writeDomainError(w, err)
 		return
 	}
-	if strings.TrimSpace(req.DeviceID) == "" || strings.TrimSpace(req.BrowserSessionID) == "" || strings.TrimSpace(req.ServiceID) == "" {
+	if strings.TrimSpace(req.DeviceID) == "" {
 		writeDomainError(w, domain.ErrMalformedInput)
 		return
 	}
@@ -71,8 +73,8 @@ func (a *Api) createOfflineChallengeHandler(w http.ResponseWriter, r *http.Reque
 		r.Context(),
 		req.LagID,
 		req.DeviceID,
-		req.BrowserSessionID,
-		req.ServiceID,
+		b.BrowserSessionHash,
+		b.ServiceID,
 		expiresAt,
 		now,
 		func() (string, error) {
@@ -93,6 +95,7 @@ func (a *Api) createOfflineChallengeHandler(w http.ResponseWriter, r *http.Reque
 
 // verifyOfflineChallengeHandler verifies a 6-digit OCRA-1:HOTP-SHA256-6:QN06 response (Section 5).
 func (a *Api) verifyOfflineChallengeHandler(w http.ResponseWriter, r *http.Request) {
+ svc,b,authErr:=a.authenticatePortalService(r);if authErr!=nil{writeDomainError(w,authErr);return};if !svc.Allows(domain.ScopeLogin){writeDomainError(w,domain.ErrForbidden);return}
 	now := a.now()
 	if a.OfflineLimiter != nil && !a.OfflineLimiter.Allow("verify:"+clientIPKey(r), now) {
 		writeDomainError(w, domain.ErrRateLimited)
@@ -128,7 +131,9 @@ func (a *Api) verifyOfflineChallengeHandler(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	ch, err := a.Store.VerifyAndConsumeOfflineChallenge(r.Context(), req.LagID, req.DeviceID, req.Challenge, req.Code, now)
+	store,ok:=a.Store.(boundOfflineStore);if !ok{writeDomainError(w,domain.ErrServiceUnavailable);return}
+ candidate,err:=domain.GenerateRandomHex(a.rng(),domain.SecretKeyByteLen);if err!=nil{writeDomainError(w,err);return}
+ ch, err := store.VerifyBoundOffline(r.Context(), req.LagID, req.DeviceID, req.Challenge, req.Code, now,b,candidate)
 	if err != nil {
 		writeDomainError(w, err)
 		return
@@ -136,9 +141,7 @@ func (a *Api) verifyOfflineChallengeHandler(w http.ResponseWriter, r *http.Reque
 
 	writeJSON(w, http.StatusOK, verifyOfflineChallengeResponse{
 		Verified:         true,
-		LagID:            ch.LagID,
-		DeviceID:         ch.DeviceID,
-		BrowserSessionID: ch.BrowserSessionID,
+		Subject: ch.Subject,
 		ServiceID:        ch.ServiceID,
 	})
 }
