@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -88,11 +89,15 @@ func (c *Client) LookupByLagID(ctx context.Context, lagID string) (*domain.Accou
 		httpClient = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(req *http.Request,via []*http.Request)error{return http.ErrUseLastResponse}}
 	}
 
+	started := time.Now()
+	log.Printf("[IDENTITY] registry_lookup_started host=%q method=GET route=/api/v1/identity/lag/[redacted]", req.URL.Hostname())
 	resp, err := httpClient.Do(req)
 	if err != nil {
+		log.Printf("[IDENTITY] registry_lookup_failed outcome=transport_error elapsed_ms=%d", time.Since(started).Milliseconds())
 		return nil, fmt.Errorf("%w: identity registry unreachable", domain.ErrUpstreamUnavailable)
 	}
 	defer resp.Body.Close()
+	log.Printf("[IDENTITY] registry_response status=%d elapsed_ms=%d", resp.StatusCode, time.Since(started).Milliseconds())
 
 	switch resp.StatusCode {
 	case http.StatusOK:
@@ -125,6 +130,7 @@ func (c *Client) LookupByLagID(ctx context.Context, lagID string) (*domain.Accou
 		return nil, fmt.Errorf("%w: invalid registry date_of_birth", domain.ErrUpstreamUnavailable)
 	}
 
+	log.Printf("[IDENTITY] registry_lookup_verified outcome=success elapsed_ms=%d", time.Since(started).Milliseconds())
 	return &domain.Account{
 		LagID:              parsed.Data.LagID,
 		FirstName:          parsed.Data.FirstName,
