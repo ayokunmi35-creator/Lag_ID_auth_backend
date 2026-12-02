@@ -30,7 +30,7 @@ func ValidateSignupCompleteAttempt(acct Account, signupTokenHash string, now tim
 
 // EffectiveConsentStatus returns EXPIRED when a PENDING request has passed its expiry time.
 func EffectiveConsentStatus(req ConsentRequest, now time.Time) ConsentStatus {
-	if req.Status == StatusPending && !now.Before(req.ExpiresAt) {
+	if (req.Status == StatusPending || req.Status == StatusApproved) && !now.Before(req.ExpiresAt) {
 		return StatusExpired
 	}
 	return req.Status

@@ -66,6 +66,7 @@ type Api struct {
 	IdentityVerifier IdentityVerifier
 	SignInLimiter    RateLimiter
 	OfflineLimiter   RateLimiter
+ PortalLimiter RateLimiter
 	Clock            func() time.Time
 	Rand             io.Reader
 	Config           Config
@@ -132,7 +133,11 @@ func (a *Api) Routes() *http.ServeMux {
 	mux.HandleFunc("POST /api/consent/requests/{id}/decision", a.withSensitiveHeaders(a.consentDecisionHandler))
 	mux.HandleFunc("POST /api/auth/logout", a.withSensitiveHeaders(a.logoutHandler))
 
-	// Browser-portal offline login endpoints (Section 5)
+	mux.HandleFunc("POST /api/portal/requests", a.withSensitiveHeaders(a.portalCreateHandler))
+ mux.HandleFunc("GET /api/portal/requests/{id}/status", a.withSensitiveHeaders(a.portalStatusHandler))
+ mux.HandleFunc("POST /api/portal/requests/{id}/cancel", a.withSensitiveHeaders(a.portalCancelHandler))
+ mux.HandleFunc("POST /api/portal/requests/{id}/redeem", a.withSensitiveHeaders(a.portalRedeemHandler))
+ // Browser-portal offline login endpoints (Section 5)
 	mux.HandleFunc("POST /api/offline/challenges", a.withSensitiveHeaders(a.createOfflineChallengeHandler))
 	mux.HandleFunc("POST /api/offline/verify", a.withSensitiveHeaders(a.verifyOfflineChallengeHandler))
 

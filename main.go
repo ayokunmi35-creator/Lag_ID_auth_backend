@@ -21,6 +21,7 @@ import (
 
 // Compile-time checks ensuring concrete implementations satisfy API interfaces.
 var _ api.Store = (*db.SQLStore)(nil)
+var _ api.PortalStore = (*db.SQLStore)(nil)
 var _ api.IdentityVerifier = (*identiko.Client)(nil)
 
 func main() {
@@ -84,6 +85,7 @@ func main() {
 		IdentityVerifier: idClient,
 		SignInLimiter:    api.NewMemoryRateLimiter(10, time.Minute),
 		OfflineLimiter:   api.NewMemoryRateLimiter(15, time.Minute),
+ PortalLimiter: api.NewMemoryRateLimiter(240,time.Minute),
 		Clock:            time.Now,
 		Rand:             rand.Reader,
 		Config:           cfg,

@@ -45,7 +45,7 @@ func (a *Api) signupStartHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !a.Config.DemoMode || len(a.Config.DemoCodes[req.LagID]) != 64 || len(req.DemoCode) != 64 || subtle.ConstantTimeCompare([]byte(a.Config.DemoCodes[req.LagID]), []byte(req.DemoCode)) != 1 {
- writeDomainError(w, domain.ErrUnauthorized)
+ writeDomainError(w, domain.ErrInvalidCredentials)
  return
  }
  if a.IdentityVerifier == nil {
