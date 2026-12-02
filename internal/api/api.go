@@ -139,8 +139,8 @@ func (a *Api) Routes() *http.ServeMux {
  mux.HandleFunc("POST /api/portal/requests/{id}/cancel", a.withSensitiveHeaders(a.portalCancelHandler))
  mux.HandleFunc("POST /api/portal/requests/{id}/redeem", a.withSensitiveHeaders(a.portalRedeemHandler))
  // Browser-portal offline login endpoints (Section 5)
-	mux.HandleFunc("POST /api/offline/challenges", a.withSensitiveHeaders(a.offlineUnavailable))
-	mux.HandleFunc("POST /api/offline/verify", a.withSensitiveHeaders(a.offlineUnavailable))
+	mux.HandleFunc("POST /api/offline/challenges", a.withSensitiveHeaders(a.createOfflineChallengeHandler))
+	mux.HandleFunc("POST /api/offline/verify", a.withSensitiveHeaders(a.verifyOfflineChallengeHandler))
 
 	// Fallback for unmatched routes or methods (returns JSON 404 instead of matching GET /).
 	mux.HandleFunc("/", a.notFoundHandler)
