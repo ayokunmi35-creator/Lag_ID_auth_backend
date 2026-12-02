@@ -2,6 +2,11 @@ package main
 
 import (
 	"context"
+ "embed"
+ "io/fs"
+ "fmt"
+ "net/url"
+ "github.com/Antoinejr/hackathon-backend/internal/domain"
 	"crypto/rand"
 	"database/sql"
 	"errors"
@@ -65,7 +70,8 @@ func main() {
 			log.Fatalf("ping database: %v", err)
 		}
 
-		store = db.NewSQLStore(sqlDB)
+		if err := initializeDemoDB(context.Background(),sqlDB); err != nil { log.Fatalf("initialize database: %v",err) }
+ store = db.NewSQLStore(sqlDB)
 	} else {
 		log.Println("WARNING: DATABASE_URL not set; API endpoints will return 503 until configured")
 	}
@@ -78,7 +84,8 @@ func main() {
  for _, code := range cfg.DemoCodes { if b, err := hex.DecodeString(code); err != nil || len(b)!=32 { log.Fatal("Invalid demo activation code") } }
  }
 
-	idClient := identiko.NewClient(os.Getenv("IDENTIKO_API_URL"), os.Getenv("IDENTIKO_API_KEY"))
+	if os.Getenv("IDENTIKO_API_KEY")=="" || os.Getenv("IDENTIKO_API_URL")=="" { log.Fatal("LagID API configuration required") }
+ idClient := identiko.NewClient(os.Getenv("IDENTIKO_API_URL"), os.Getenv("IDENTIKO_API_KEY"))
 
 	srvAPI := api.Api{
 		Store:            store,
@@ -97,3 +104,26 @@ func main() {
 		log.Fatalf("server error: %v", err)
 	}
 }
+
+//go:embed migrations/*.sql
+ var migrationFiles embed.FS
+
+ func initializeDemoDB(ctx context.Context,db *sql.DB) error {
+ ctx,cancel:=context.WithTimeout(ctx,60*time.Second);defer cancel()
+ tx,e:=db.BeginTx(ctx,nil);if e!=nil{return e};defer tx.Rollback()
+ if _,e=tx.ExecContext(ctx,"SELECT pg_advisory_xact_lock(40212026)");e!=nil{return e}
+ if _,e=tx.ExecContext(ctx,"CREATE TABLE IF NOT EXISTS lagidauth_schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())");e!=nil{return e}
+ files,e:=fs.Glob(migrationFiles,"migrations/*.sql");if e!=nil{return e}
+ for _,name:=range files{
+ var done bool;if e=tx.QueryRowContext(ctx,"SELECT EXISTS(SELECT 1 FROM lagidauth_schema_migrations WHERE name=$1)",name).Scan(&done);e!=nil{return e};if done{continue}
+ data,e:=migrationFiles.ReadFile(name);if e!=nil{return e}
+ if _,e=tx.ExecContext(ctx,string(data));e!=nil{return fmt.Errorf("migration %s: %w",name,e)}
+ if _,e=tx.ExecContext(ctx,"INSERT INTO lagidauth_schema_migrations(name) VALUES($1)",name);e!=nil{return e}
+ }
+ secret,callback:=os.Getenv("EKOHEALTH_SERVICE_SECRET"),os.Getenv("EKOHEALTH_CALLBACK_URL")
+ if secret!=""||callback!=""{
+ u,e:=url.Parse(callback);if e!=nil||u.Scheme!="https"||u.Hostname()==""||u.User!=nil||u.Path!="/callback"||u.RawQuery!=""||u.Fragment!=""||!domain.IsLowerHex(secret,64){return fmt.Errorf("invalid EkoHealth service configuration")}
+ _,e=tx.ExecContext(ctx,"INSERT INTO registered_services(id,name,default_purpose,callback_url,allowed_scopes_json,secret_hash) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,callback_url=EXCLUDED.callback_url,allowed_scopes_json=EXCLUDED.allowed_scopes_json,secret_hash=EXCLUDED.secret_hash","ekohealth","EkoHealth","Patient registration",callback,`["login","profile"]`,domain.HashSHA256Hex(secret));if e!=nil{return e}
+ }
+ return tx.Commit()
+ }
