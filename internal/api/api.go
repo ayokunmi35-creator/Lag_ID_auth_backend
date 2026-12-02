@@ -123,6 +123,7 @@ func (a *Api) Server(port int16) *http.Server {
 func (a *Api) Routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", a.greeting_handler)
+ mux.HandleFunc("GET /health",func(w http.ResponseWriter,r *http.Request){if a.Store==nil{w.WriteHeader(http.StatusServiceUnavailable);return};writeJSON(w,http.StatusOK,map[string]string{"status":"ok"})})
 
 	// Mobile app contract endpoints (Sections 1-4, 6) and two-step signup
 	mux.HandleFunc("POST /api/auth/signup/start", a.withSensitiveHeaders(a.signupStartHandler))
@@ -138,8 +139,8 @@ func (a *Api) Routes() *http.ServeMux {
  mux.HandleFunc("POST /api/portal/requests/{id}/cancel", a.withSensitiveHeaders(a.portalCancelHandler))
  mux.HandleFunc("POST /api/portal/requests/{id}/redeem", a.withSensitiveHeaders(a.portalRedeemHandler))
  // Browser-portal offline login endpoints (Section 5)
-	mux.HandleFunc("POST /api/offline/challenges", a.withSensitiveHeaders(a.createOfflineChallengeHandler))
-	mux.HandleFunc("POST /api/offline/verify", a.withSensitiveHeaders(a.verifyOfflineChallengeHandler))
+	mux.HandleFunc("POST /api/offline/challenges", a.withSensitiveHeaders(a.offlineUnavailable))
+	mux.HandleFunc("POST /api/offline/verify", a.withSensitiveHeaders(a.offlineUnavailable))
 
 	// Fallback for unmatched routes or methods (returns JSON 404 instead of matching GET /).
 	mux.HandleFunc("/", a.notFoundHandler)
@@ -207,3 +208,5 @@ func (m *MemoryRateLimiter) Allow(key string, now time.Time) bool {
 	m.hits[key] = pruned
 	return true
 }
+
+func(a *Api) offlineUnavailable(w http.ResponseWriter,r *http.Request){writeDomainError(w,domain.ErrServiceUnavailable)}
