@@ -208,5 +208,3 @@ func (m *MemoryRateLimiter) Allow(key string, now time.Time) bool {
 	m.hits[key] = pruned
 	return true
 }
-
-func(a *Api) offlineUnavailable(w http.ResponseWriter,r *http.Request){writeDomainError(w,domain.ErrServiceUnavailable)}
