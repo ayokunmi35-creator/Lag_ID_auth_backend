@@ -501,7 +501,7 @@ func (s *SQLStore) CreateOfflineChallenge(
 		INSERT INTO offline_challenges (
 			lag_id, device_id, key_version, challenge, browser_session_id,
 			service_id, attempts, max_attempts, expires_at, created_at
-		) VALUES ($1, $2, $3, $4, $5, $6, 0, $7, $8, $9)
+		) VALUES ($1, $2, $3, $4, $5, $6, 0, $7, $8, $9) ON CONFLICT (device_id,key_version,challenge) DO NOTHING
 		RETURNING id`
 
 	for range 8 {
@@ -517,7 +517,7 @@ func (s *SQLStore) CreateOfflineChallenge(
 			serviceID, domain.MaxOfflineAttempt, expiresAt, now,
 		).Scan(&id)
 		if err != nil {
-			if isUniqueViolation(err) {
+			if errors.Is(err,sql.ErrNoRows) {
 				continue
 			}
 			return nil, fmt.Errorf("insert offline challenge: %w", err)
@@ -562,7 +562,9 @@ func (s *SQLStore) VerifyAndConsumeOfflineChallenge(
 	ctx context.Context,
 	lagID, deviceID, challenge, responseCode string,
 	now time.Time,
-) (*domain.OfflineChallenge, error) {
+) (*domain.OfflineChallenge, error) {return s.verifyOffline(ctx,lagID,deviceID,challenge,responseCode,now,nil,"")}
+func(s *SQLStore) VerifyBoundOffline(ctx context.Context, lagID,deviceID,challenge,responseCode string,now time.Time,b domain.PortalBinding,candidate string)(*domain.OfflineChallenge,error){return s.verifyOffline(ctx,lagID,deviceID,challenge,responseCode,now,&b,candidate)}
+func(s *SQLStore) verifyOffline(ctx context.Context,lagID,deviceID,challenge,responseCode string,now time.Time,b *domain.PortalBinding,candidate string)(*domain.OfflineChallenge,error){
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, fmt.Errorf("begin offline verify tx: %w", err)
@@ -605,7 +607,8 @@ func (s *SQLStore) VerifyAndConsumeOfflineChallenge(
 		return nil, fmt.Errorf("select offline challenge: %w", err)
 	}
 
-	if err := domain.ValidateOfflineVerification(ch, device, account, now); err != nil {
+	if b!=nil && (ch.ServiceID!=b.ServiceID || ch.BrowserSessionID!=b.BrowserSessionHash){return nil,domain.ErrNotFound}
+ if err := domain.ValidateOfflineVerification(ch, device, account, now); err != nil {
 		return nil, err
 	}
 
@@ -663,7 +666,8 @@ func (s *SQLStore) VerifyAndConsumeOfflineChallenge(
 		return nil, err
 	}
 
-	if err := tx.Commit(); err != nil {
+	if b!=nil {if err:=tx.QueryRowContext(ctx,`INSERT INTO portal_subjects(service_id,lag_id,subject) VALUES($1,$2,$3) ON CONFLICT(service_id,lag_id) DO UPDATE SET subject=portal_subjects.subject RETURNING subject`,b.ServiceID,lagID,candidate).Scan(&ch.Subject);err!=nil{return nil,err}}
+ if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit offline verify tx: %w", err)
 	}
 	return &ch, nil
