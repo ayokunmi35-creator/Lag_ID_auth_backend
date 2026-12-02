@@ -553,8 +553,11 @@ func doReq(t *testing.T, h http.Handler, method, path, bearer string, body any) 
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if bearer != "" {
-		req.Header.Set("Authorization", "Bearer "+bearer)
-	}
+ req.Header.Set("Authorization","Bearer "+bearer)
+ } else if strings.HasPrefix(path,"/api/offline/") {
+ req.SetBasicAuth("ekohealth", strings.Repeat("ac",32))
+ req.Header.Set("X-Browser-Session",strings.Repeat("bc",32))
+ }
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec
@@ -713,8 +716,7 @@ func TestFullSignInConsentLogoutAndOfflineFlow(t *testing.T) {
 	offIssue := doReq(t, h, http.MethodPost, "/api/offline/challenges", "", map[string]string{
 		"lag_id":             "LAG-001",
 		"device_id":          "DEV-001",
-		"browser_session_id": "bsess-1",
-		"service_id":         "ekohealth",
+
 	})
 	if offIssue.Code != http.StatusOK {
 		t.Fatalf("expected 200 on offline challenge issue, got %d: %s", offIssue.Code, offIssue.Body.String())
@@ -758,8 +760,7 @@ func TestFullSignInConsentLogoutAndOfflineFlow(t *testing.T) {
 	offIssue2 := doReq(t, h, http.MethodPost, "/api/offline/challenges", "", map[string]string{
 		"lag_id":             "LAG-001",
 		"device_id":          "DEV-001",
-		"browser_session_id": "bsess-2",
-		"service_id":         "ekohealth",
+
 	})
 	var offChalResp2 struct {
 		Challenge string `json:"challenge"`
@@ -928,10 +929,14 @@ func TestWrongAPICallsFallbackToJSON(t *testing.T) {
 
 func TestTwoStepSignupAndPasswordSignIn(t *testing.T) {
 	a, store, now := setupTestServer(t)
+ code := strings.Repeat("ab",32)
+ a.Config.DemoMode=true
+ a.Config.DemoCodes=map[string]string{"LAG100002":code,"LAG-UNVERIFIED":code,"LAG-DOES-NOT-EXIST":code}
 	h := a.Routes()
 
 	// Unverified Identiko profile -> 403
 	unverRec := doReq(t, h, http.MethodPost, "/api/auth/signup/start", "", map[string]string{
+        "demo_code": code,
 		"lag_id": "LAG-UNVERIFIED",
 	})
 	if unverRec.Code != http.StatusForbidden {
@@ -940,6 +945,7 @@ func TestTwoStepSignupAndPasswordSignIn(t *testing.T) {
 
 	// Unknown LagID -> 404
 	missingRec := doReq(t, h, http.MethodPost, "/api/auth/signup/start", "", map[string]string{
+        "demo_code": code,
 		"lag_id": "LAG-DOES-NOT-EXIST",
 	})
 	if missingRec.Code != http.StatusNotFound {
@@ -948,6 +954,7 @@ func TestTwoStepSignupAndPasswordSignIn(t *testing.T) {
 
 	// Pass 1: valid LagID -> 200 with signup_token + incomplete user persisted
 	startRec := doReq(t, h, http.MethodPost, "/api/auth/signup/start", "", map[string]string{
+        "demo_code": code,
 		"lag_id": "LAG100002",
 	})
 	if startRec.Code != http.StatusOK {
@@ -999,6 +1006,7 @@ func TestTwoStepSignupAndPasswordSignIn(t *testing.T) {
 	// Re-running Pass 1 on already-completed LagID -> 409 Conflict
 	*now = now.Add(2 * time.Minute)
 	dupStart := doReq(t, h, http.MethodPost, "/api/auth/signup/start", "", map[string]string{
+        "demo_code": code,
 		"lag_id": "LAG100002",
 	})
 	if dupStart.Code != http.StatusConflict {
@@ -1032,4 +1040,25 @@ func TestTwoStepSignupAndPasswordSignIn(t *testing.T) {
 	if loginLagRec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on lag_id+password sign-in, got %d: %s", loginLagRec.Code, loginLagRec.Body.String())
 	}
+}
+
+func(m *memoryStore) GetPortalService(ctx context.Context,id string)(domain.PortalService,error){
+ if id!="ekohealth"{return domain.PortalService{},domain.ErrNotFound}
+ return domain.PortalService{ID:id,Name:"EkoHealth",CallbackURL:"https://example.invalid/callback",SecretHash:domain.HashSHA256Hex(strings.Repeat("ac",32)),AllowedScopes:[]domain.ConsentScope{domain.ScopeLogin,domain.ScopeProfile}},nil
+}
+func(m *memoryStore) VerifyBoundOffline(ctx context.Context,lagID,deviceID,challenge,responseCode string,now time.Time,b domain.PortalBinding,candidate string)(*domain.OfflineChallenge,error){
+ m.mu.Lock()
+ ch,ok:=m.offlineChallenges[deviceID+":"+challenge]
+ m.mu.Unlock()
+ if !ok||ch.ServiceID!=b.ServiceID||ch.BrowserSessionID!=b.BrowserSessionHash{return nil,domain.ErrNotFound}
+ result,e:=m.VerifyAndConsumeOfflineChallenge(ctx,lagID,deviceID,challenge,responseCode,now)
+ if e==nil{result.Subject=candidate}
+ return result,e
+}
+func TestOfflineRequiresServiceAuthentication(t *testing.T){
+ a,_,_:=setupTestServer(t)
+ req:=httptest.NewRequest(http.MethodPost,"/api/offline/challenges",strings.NewReader("{}"))
+ rec:=httptest.NewRecorder()
+ a.Routes().ServeHTTP(rec,req)
+ if rec.Code!=http.StatusUnauthorized{t.Fatalf("expected 401, got %d",rec.Code)}
 }
