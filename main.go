@@ -134,5 +134,30 @@ func main() {
  u,e:=url.Parse(callback);if e!=nil||u.Scheme!="https"||u.Hostname()==""||u.User!=nil||u.Path!="/callback"||u.RawQuery!=""||u.Fragment!=""||!domain.IsLowerHex(secret,64){return fmt.Errorf("invalid EkoHealth service configuration")}
  _,e=tx.ExecContext(ctx,"INSERT INTO registered_services(id,name,default_purpose,callback_url,allowed_scopes_json,secret_hash) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(id) DO UPDATE SET name=EXCLUDED.name,callback_url=EXCLUDED.callback_url,allowed_scopes_json=EXCLUDED.allowed_scopes_json,secret_hash=EXCLUDED.secret_hash","ekohealth","EkoHealth","Patient registration",callback,`["login","profile"]`,domain.HashSHA256Hex(secret));if e!=nil{return e}
  }
+ if request:=os.Getenv("DEMO_ACCOUNT_RESET_ID");request!="" {
+  if os.Getenv("DEMO_MODE")!="true" || !domain.IsLowerHex(request,32) {return fmt.Errorf("account reset requires demo mode and a unique 32-hex request ID")}
+  if e=resetDemoAccounts(ctx,tx,request);e!=nil{return e}
+ }
  return tx.Commit()
  }
+
+// resetDemoAccounts runs inside the startup migration transaction under its advisory lock.
+// The request ledger makes a restart or redeploy with the same ID harmless.
+func resetDemoAccounts(ctx context.Context,tx *sql.Tx,request string)error{
+ name:="demo-account-reset:"+request
+ var done bool
+ if e:=tx.QueryRowContext(ctx,"SELECT EXISTS(SELECT 1 FROM lagidauth_schema_migrations WHERE name=$1)",name).Scan(&done);e!=nil{return e}
+ if done{return nil}
+ var before int64
+ if e:=tx.QueryRowContext(ctx,"SELECT count(*) FROM accounts").Scan(&before);e!=nil{return e}
+ // Explicit tables only; never truncate registered services or migration metadata.
+ // Account-related audit events and unassigned QR requests are also removed.
+ if _,e:=tx.ExecContext(ctx,"TRUNCATE TABLE consent_nonces, consent_requests, offline_challenges, sessions, sign_in_codes, portal_subjects, audit_logs, devices, accounts");e!=nil{return fmt.Errorf("demo account reset: %w",e)}
+ var remaining int64
+ if e:=tx.QueryRowContext(ctx,"SELECT count(*) FROM accounts").Scan(&remaining);e!=nil{return e}
+ if remaining!=0{return fmt.Errorf("demo account reset did not empty accounts")}
+ if _,e:=tx.ExecContext(ctx,"INSERT INTO lagidauth_schema_migrations(name) VALUES($1)",name);e!=nil{return e}
+ log.Printf("[DEMO] account reset transaction prepared accounts_removed=%d accounts_remaining=%d",before,remaining)
+ return nil
+}
+

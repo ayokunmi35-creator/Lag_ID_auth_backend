@@ -87,4 +87,19 @@ func TestPostgresPortalJourney(t *testing.T) {
  call("POST",mobile2+"/decision",map[string]string{"decision":"approve","nonce":nonce2,"proof":proof2},secondToken,"",200)
  other:=call("POST","/api/portal/requests/"+id2+"/redeem",map[string]string{"state":state3},"",browser2,200)
  if other["subject"]==subject{t.Fatal("different identities shared a subject")}
+ // A reset empties residents and authentication state while preserving the relying party.
+ t.Setenv("DEMO_MODE","true")
+ t.Setenv("DEMO_ACCOUNT_RESET_ID",strings.Repeat("a",32))
+ if e=initializeDemoDB(context.Background(),sqlDB);e!=nil{t.Fatal(e)}
+ for _,table:=range []string{"accounts","devices","sessions","consent_requests","consent_nonces","offline_challenges","portal_subjects","sign_in_codes","audit_logs"}{
+ var n int
+ if e=sqlDB.QueryRow("SELECT count(*) FROM "+table).Scan(&n);e!=nil||n!=0{t.Fatalf("reset table %s: rows=%d err=%v",table,n,e)}
+ }
+ var services int
+ if e=sqlDB.QueryRow("SELECT count(*) FROM registered_services WHERE id='ekohealth'").Scan(&services);e!=nil||services!=1{t.Fatal("reset removed EkoHealth")}
+ call("POST","/api/auth/signup/start",map[string]string{"lag_id":lag,"demo_code":activation},"","",200)
+ if e=initializeDemoDB(context.Background(),sqlDB);e!=nil{t.Fatal(e)}
+ var remaining int
+ if e=sqlDB.QueryRow("SELECT count(*) FROM accounts").Scan(&remaining);e!=nil||remaining!=1{t.Fatal("reset replay deleted new account")}
+
 }
