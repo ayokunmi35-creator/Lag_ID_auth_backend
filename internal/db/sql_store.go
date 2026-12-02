@@ -261,7 +261,7 @@ func (s *SQLStore) GetConsentRequestByID(ctx context.Context, requestID string) 
 		SELECT
 			id, reference, lag_id, service_id, client_name, purpose, scope,
 			attributes_json, browser_session_id, callback_url, oauth_state,
-			status, decided_device_id, decided_at, expires_at, created_at
+			status, decided_device_id, decided_at, expires_at, created_at, scanned_at
 		FROM consent_requests
 		WHERE id = $1`
 
@@ -287,7 +287,7 @@ func (s *SQLStore) IssueConsentNonce(ctx context.Context, actorLagID string, non
 		SELECT
 			id, reference, lag_id, service_id, client_name, purpose, scope,
 			attributes_json, browser_session_id, callback_url, oauth_state,
-			status, decided_device_id, decided_at, expires_at, created_at
+			status, decided_device_id, decided_at, expires_at, created_at, scanned_at
 		FROM consent_requests
 		WHERE id = $1
 		FOR UPDATE`
@@ -342,7 +342,7 @@ func (s *SQLStore) DecideConsentRequest(ctx context.Context, p domain.DecideCons
 		SELECT
 			id, reference, lag_id, service_id, client_name, purpose, scope,
 			attributes_json, browser_session_id, callback_url, oauth_state,
-			status, decided_device_id, decided_at, expires_at, created_at
+			status, decided_device_id, decided_at, expires_at, created_at, scanned_at
 		FROM consent_requests
 		WHERE id = $1
 		FOR UPDATE`
@@ -1047,19 +1047,21 @@ func insertAuditLogTx(ctx context.Context, tx *sql.Tx, ev domain.AuditEvent) err
 func scanConsentRequest(row *sql.Row) (*domain.ConsentRequest, error) {
 	var (
 		req       domain.ConsentRequest
+ lagID sql.NullString
 		scope     string
 		attrsJSON string
 		status    string
 	)
 	err := row.Scan(
-		&req.ID, &req.Reference, &req.LagID, &req.ServiceID, &req.Client, &req.Purpose,
+		&req.ID, &req.Reference, &lagID, &req.ServiceID, &req.Client, &req.Purpose,
 		&scope, &attrsJSON, &req.BrowserSessionID, &req.CallbackURL, &req.State,
-		&status, &req.DecidedDeviceID, &req.DecidedAt, &req.ExpiresAt, &req.CreatedAt,
+		&status, &req.DecidedDeviceID, &req.DecidedAt, &req.ExpiresAt, &req.CreatedAt, &req.ScannedAt,
 	)
 	if err != nil {
 		return nil, err
 	}
-	req.Scope = domain.ConsentScope(scope)
+	req.LagID=lagID.String
+ req.Scope = domain.ConsentScope(scope)
 	req.Status = domain.ConsentStatus(status)
 	if attrsJSON == "" {
 		req.Attributes = []string{}

@@ -2,6 +2,8 @@ package api
 
 import (
 	"net/http"
+ "context"
+ "time"
 
 	"github.com/Antoinejr/hackathon-backend/internal/domain"
 )
@@ -30,7 +32,10 @@ func (a *Api) getConsentRequestHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	consentReq, err := a.Store.GetConsentRequestByID(r.Context(), requestID)
+	var consentReq *domain.ConsentRequest
+ if scanner,ok:=a.Store.(interface{ScanConsentRequest(context.Context,string,string,string,time.Time)(*domain.ConsentRequest,error)});ok{
+ consentReq,err=scanner.ScanConsentRequest(r.Context(),requestID,sc.Account.LagID,sc.Device.DeviceID,a.now())
+ }else{consentReq,err=a.Store.GetConsentRequestByID(r.Context(),requestID)}
 	if err != nil {
 		writeDomainError(w, err)
 		return

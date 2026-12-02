@@ -142,6 +142,7 @@ type SignInResult struct {
 }
 
 type ConsentRequest struct {
+ ScannedAt *time.Time
 	ID               string
 	Reference        string
 	LagID            string

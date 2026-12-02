@@ -8,7 +8,7 @@ type PortalStore interface {
  RedeemPortalRequest(context.Context,string,domain.PortalBinding,string,string,time.Time)(*domain.PortalRedemption,error)
 }
 type portalCreateBody struct {LagID string `json:"lag_id"`;LoginRequestID string `json:"login_request_id"`;Scope domain.ConsentScope `json:"scope"`;Attributes []string `json:"attributes"`;State string `json:"state"`}
-func portalStatus(r *domain.ConsentRequest,now time.Time)map[string]any{return map[string]any{"id":r.ID,"status":domain.PortalStatus(*r,now),"expires_at":r.ExpiresAt.UTC().Format(time.RFC3339)}}
+func portalStatus(r *domain.ConsentRequest,now time.Time)map[string]any{return map[string]any{"id":r.ID,"status":domain.PortalStatus(*r,now),"scanned":r.ScannedAt!=nil,"expires_at":r.ExpiresAt.UTC().Format(time.RFC3339)}}
 func validPortalCallback(raw string)bool{u,e:=url.Parse(raw);return e==nil&&u.Hostname()!=""&&u.User==nil&&u.Fragment==""&&(u.Scheme=="https"||u.Scheme=="http"&&(u.Hostname()=="localhost"||u.Hostname()=="127.0.0.1"||u.Hostname()=="::1"))}
 type portalServiceStore interface{GetPortalService(context.Context,string)(domain.PortalService,error)}
 func(a *Api) authenticatePortalService(r *http.Request)(domain.PortalService,domain.PortalBinding,error){
@@ -27,7 +27,7 @@ func(a *Api) portalCreateHandler(w http.ResponseWriter,r *http.Request){
  attrs,e:=domain.ValidateScopeAndAttributes(body.Scope,body.Attributes);if e!=nil{writeDomainError(w,e);return}
  if !svc.Allows(body.Scope){writeDomainError(w,domain.ErrForbidden);return}
  if !domain.IsLowerHex(body.State,domain.SecretKeyHexLen)||!validPortalCallback(svc.CallbackURL)||strings.TrimSpace(svc.Name)==""{writeDomainError(w,domain.ErrMalformedInput);return}
- if body.Scope==domain.ScopeLogin{if body.LoginRequestID!=""||domain.ValidateLagID(body.LagID)!=nil{writeDomainError(w,domain.ErrMalformedInput);return}}else if body.LagID!=""||domain.ValidateRequestID(body.LoginRequestID)!=nil{writeDomainError(w,domain.ErrMalformedInput);return}
+ if body.Scope==domain.ScopeLogin{if body.LoginRequestID!=""||(body.LagID!=""&&domain.ValidateLagID(body.LagID)!=nil){writeDomainError(w,domain.ErrMalformedInput);return}}else if body.LagID!=""||domain.ValidateRequestID(body.LoginRequestID)!=nil{writeDomainError(w,domain.ErrMalformedInput);return}
  id,e:=domain.GenerateRandomHex(a.rng(),domain.RequestIDByteLen);if e!=nil{writeDomainError(w,e);return}
  qr,e:=domain.BuildQRPayload(id,a.cfg().AuthHost);if e!=nil{writeDomainError(w,e);return}
  now:=a.now();purpose:="Sign in to "+svc.Name;if body.Scope==domain.ScopeProfile{purpose="Share approved profile information with "+svc.Name}
