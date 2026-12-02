@@ -200,6 +200,7 @@ type ConsentNonce struct {
 }
 
 type OfflineChallenge struct {
+ Subject string
 	ID               int64
 	LagID            string
 	DeviceID         string
