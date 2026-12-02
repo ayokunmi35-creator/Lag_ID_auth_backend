@@ -86,6 +86,15 @@ func main() {
 
 	if os.Getenv("IDENTIKO_API_KEY")=="" || os.Getenv("IDENTIKO_API_URL")=="" { log.Fatal("LagID API configuration required") }
  idClient := identiko.NewClient(os.Getenv("IDENTIKO_API_URL"), os.Getenv("IDENTIKO_API_KEY"))
+ if cfg.DemoMode {
+   for id := range cfg.DemoCodes {
+     ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+     account, err := idClient.LookupByLagID(ctx,id)
+     cancel()
+     if err != nil || account == nil || !account.VerificationStatus { log.Fatal("Authorised demo identity could not be verified by the live LagID registry") }
+   }
+   log.Println("Live LagID registry verified all authorised demo identities")
+ }
 
 	srvAPI := api.Api{
 		Store:            store,
