@@ -55,6 +55,7 @@ func NewClient(baseURL, apiKey string) *Client {
 		APIKey:  strings.TrimSpace(apiKey),
 		HTTPClient: &http.Client{
 			Timeout: 10 * time.Second,
+ CheckRedirect: func(req *http.Request, via []*http.Request) error {return http.ErrUseLastResponse},
 		},
 	}
 }
@@ -84,7 +85,7 @@ func (c *Client) LookupByLagID(ctx context.Context, lagID string) (*domain.Accou
 
 	httpClient := c.HTTPClient
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 10 * time.Second}
+		httpClient = &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(req *http.Request,via []*http.Request)error{return http.ErrUseLastResponse}}
 	}
 
 	resp, err := httpClient.Do(req)
