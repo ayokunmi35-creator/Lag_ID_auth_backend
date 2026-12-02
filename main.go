@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"errors"
+ "encoding/json"
+ "encoding/hex"
 	"log"
 	"os"
 	"strconv"
@@ -69,6 +71,11 @@ func main() {
 
 	cfg := api.DefaultConfig()
 	cfg.AuthHost = os.Getenv("AUTH_HOST")
+ cfg.DemoMode = os.Getenv("DEMO_MODE") == "true"
+ if cfg.DemoMode {
+ if err := json.Unmarshal([]byte(os.Getenv("DEMO_ACTIVATION_CODES")), &cfg.DemoCodes); err != nil || len(cfg.DemoCodes)==0 { log.Fatal("DEMO_ACTIVATION_CODES must map authorised LagIDs to private 64-hex codes") }
+ for _, code := range cfg.DemoCodes { if b, err := hex.DecodeString(code); err != nil || len(b)!=32 { log.Fatal("Invalid demo activation code") } }
+ }
 
 	idClient := identiko.NewClient(os.Getenv("IDENTIKO_API_URL"), os.Getenv("IDENTIKO_API_KEY"))
 

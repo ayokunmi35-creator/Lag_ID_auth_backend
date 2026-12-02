@@ -41,6 +41,8 @@ type RateLimiter interface {
 // Config controls server timeouts, credential lifetimes, and QR host metadata.
 // NOTE: Populate these from environment variables in main.go (e.g. AUTH_HOST, SESSION_TTL).
 type Config struct {
+ DemoMode bool
+ DemoCodes map[string]string
 	SessionTTL          time.Duration
 	SignupTokenTTL      time.Duration
 	NonceTTL            time.Duration

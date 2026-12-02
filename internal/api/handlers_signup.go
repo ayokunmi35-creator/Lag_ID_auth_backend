@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+ "crypto/subtle"
 	"time"
 
 	"github.com/Antoinejr/hackathon-backend/internal/domain"
@@ -9,6 +10,7 @@ import (
 
 type signupStartRequest struct {
 	LagID string `json:"lag_id"`
+ DemoCode string `json:"demo_code"`
 }
 
 type signupCompleteRequest struct {
@@ -42,7 +44,11 @@ func (a *Api) signupStartHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if a.IdentityVerifier == nil {
+	if !a.Config.DemoMode || len(a.Config.DemoCodes[req.LagID]) != 64 || len(req.DemoCode) != 64 || subtle.ConstantTimeCompare([]byte(a.Config.DemoCodes[req.LagID]), []byte(req.DemoCode)) != 1 {
+ writeDomainError(w, domain.ErrUnauthorized)
+ return
+ }
+ if a.IdentityVerifier == nil {
 		writeDomainError(w, domain.ErrServiceUnavailable)
 		return
 	}
